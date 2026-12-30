@@ -13,7 +13,11 @@ WORKDIR /srv
 
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-cache
-RUN playwright install --with-deps --only-shell chromium && rm -rf /var/lib/apt/lists/*
+# Playwright's installer needs libatomic, which the slim image leaves out
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && playwright install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY app ./app
 COPY dashboard ./dashboard
