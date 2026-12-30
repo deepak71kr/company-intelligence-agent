@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     pipeline_token: SecretStr | None = None
 
     # Free-tier models. Change these without touching the code if a provider renames one.
-    gemini_model: str = "gemini-flash-latest"
+    gemini_model: str = "gemini-3.5-flash-lite"
     groq_model: str = "openai/gpt-oss-120b"
 
     browser_timeout_seconds: float = 60
