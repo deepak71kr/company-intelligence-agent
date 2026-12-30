@@ -1,0 +1,65 @@
+name: Pipeline
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *" # every 15 minutes, avoiding GitHub's busy times
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pipeline
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      PIPELINE_URL: ${{ secrets.PIPELINE_URL }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Wake the app
+        run: |
+          curl --fail --silent --show-error --max-time 90 \
+            --retry 5 --retry-delay 10 --retry-all-errors "$PIPELINE_URL/health"
+
+      - name: Run the pipeline and wait for it
+        env:
+          PIPELINE_TOKEN: ${{ secrets.PIPELINE_TOKEN }}
+        run: |
+          id=$(curl --fail-with-body --silent --show-error --max-time 90 -X POST \
+            -H "Authorization: Bearer $PIPELINE_TOKEN" \
+            "$PIPELINE_URL/api/run?trigger=schedule" | jq --exit-status .run_id)
+          for _ in $(seq 90); do
+            run=$(curl --fail --silent --show-error --max-time 30 --retry 3 --retry-all-errors \
+              "$PIPELINE_URL/api/runs/$id")
+            status=$(jq --raw-output .status <<< "$run")
+            [ "$status" = running ] || break
+            sleep 8
+          done
+          echo "$run" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$status" = finished ]
+
+      - name: Save the latest results for the dashboard
+        run: |
+          curl --fail --silent --show-error --max-time 60 --retry 3 --retry-all-errors \
+            "$PIPELINE_URL/api/companies" --output dashboard/results.json
+          jq --null-input --raw-output --arg url "${PIPELINE_URL%/}" \
+            '"window.API_BASE = \($url | tojson);"' > dashboard/config.js
+
+      - uses: actions/configure-pages@v6.0.0
+      - uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: dashboard
+      - id: deploy
+        uses: actions/deploy-pages@v5.0.1

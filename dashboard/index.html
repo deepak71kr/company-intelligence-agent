@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Company Intelligence Agent</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Company Intelligence Agent</h1>
+      <p>Is this company likely to buy AI automation services? Every claim links to its source.</p>
+    </div>
+    <button id="run" type="button">Run now</button>
+  </header>
+  <p id="status" role="status" aria-live="polite">Loading…</p>
+  <main id="companies"></main>
+  <footer>
+    <a id="docs" href="/docs">API docs</a>
+  </footer>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

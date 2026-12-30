@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 3s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --frozen
+      - run: uv run --frozen ruff check .
+      - run: uv run --frozen ruff format --check .
+      - run: uv run --frozen pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build image
+        run: docker build -t agent .
+      - name: Start with the memory of a small free host
+        run: docker run -d --name agent --memory=512m --memory-swap=512m -p 10000:10000 agent
+      - name: App is healthy
+        run: curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors http://localhost:10000/health
+      - name: Chromium opens a page
+        run: curl --fail-with-body --silent --show-error --max-time 90 http://localhost:10000/api/diagnostics/browser
+      - name: Logs
+        if: always()
+        run: docker logs agent
