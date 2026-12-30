@@ -17,8 +17,11 @@ Five checks are scored 0 (evidence against), 1 (mixed) or 2 (strong evidence for
 | Openness to tech | Modern tools, talks about AI | No digital presence |
 | Need for outside help | No large AI team of its own | Builds all its own AI |
 
-The total, out of 10, gives the call: **Good fit** (7+), **Maybe** (4+) or **Not a fit**. If fewer
-than three checks have evidence, the answer is **Not enough information**.
+The total, out of 10, gives the call: **Good fit** (7+), **Maybe** (4+) or **Not a fit**.
+
+- **Deal-breakers:** a 0 for ability to pay or need for outside help rules out a Good fit, however
+  strong the rest is. A rich, growing company that builds its own AI still won't buy.
+- If fewer than three checks have evidence, the answer is **Not enough information**.
 
 ## How judgment stays grounded
 
@@ -28,6 +31,8 @@ The AI proposes; code decides ([`app/judge.py`](app/judge.py)).
   no real quote becomes "unknown".
 - Confidence is capped by the number of independent sources: 40% for one, 65% for two, 90% for
   three or more. Each unknown check takes off another 10 points.
+- The AI also gives its own overall call. If it differs from the scores, the more cautious call wins
+  and confidence drops by 15 points.
 - Signals the AI marks as being about a different company don't count.
 - With no signals at all, no AI call is made, so there is nothing to invent.
 

@@ -80,6 +80,9 @@ separate even if the names match.
   check becomes "unknown".
 - The score is scaled to 10 using the known checks. **Good fit:** 7 or more. **Maybe:** 4 or more.
   **Not a fit:** below 4.
+- **Deal-breakers:** a 0 for ability to pay or need for outside help rules out a Good fit.
+- **Disagreement:** if the AI's overall call differs from the scores, the more cautious one wins and
+  confidence drops by 15 points.
 - **Not enough information:** fewer than three checks have evidence.
 - **Confidence limit by sources:** one = 40%, two = 65%, three or more = 90%, minus 10 points for each
   unknown check.

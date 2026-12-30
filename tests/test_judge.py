@@ -24,7 +24,8 @@ def answer(scores=(2, 2, 2, 2, 2), quote=QUOTE, signal_id="S0", **changes):
     for check in checks:
         check["score"] = check["score"] or 0
     return {
-        "checks": checks, "confidence": 95, "reasoning": "Strong hiring outweighs the unknowns.",
+        "checks": checks, "fit_call": "Good fit", "confidence": 95,
+        "reasoning": "Strong hiring outweighs the unknowns.",
         "follow_up_question": "Which tasks are manual?", "unrelated_signals": [],
     } | changes  # fmt: skip
 
@@ -35,7 +36,7 @@ def judged(count=3, **kwargs):
 
 @pytest.mark.parametrize(
     ("scores", "fit"),
-    [((2, 2, 2, 1, 0), "Good fit"), ((1, 1, 1, 1, 0), "Maybe"), ((1, 1, 1, 0, 0), "Not a fit")],
+    [((2, 2, 2, 1, 1), "Good fit"), ((1, 1, 1, 1, 0), "Maybe"), ((1, 1, 1, 0, 0), "Not a fit")],
 )
 def test_fit_comes_from_scores(scores, fit):
     assert judged(scores=scores).fit == fit
@@ -56,6 +57,16 @@ def test_invented_evidence_is_rejected(bad):
 
 def test_signals_about_another_company_do_not_count():
     assert judged(unrelated_signals=["S1", "S2"]).confidence == 40
+
+
+@pytest.mark.parametrize("scores", [(2, 2, 2, 2, 0), (2, 2, 0, 2, 2)])
+def test_a_deal_breaker_rules_out_good_fit(scores):
+    assert judged(scores=scores, fit_call="Maybe").fit == "Maybe"
+
+
+def test_disagreement_takes_the_cautious_call_and_lowers_confidence():
+    decision = judged(fit_call="Not a fit")
+    assert (decision.fit, decision.confidence) == ("Not a fit", 75)
 
 
 def test_unknown_checks_lower_confidence():

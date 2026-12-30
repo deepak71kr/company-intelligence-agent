@@ -21,13 +21,16 @@ CHECKS = {
     "repetitive_work": "Repetitive work: does it run lots of support, operations or data entry?",
     "growth": "Growth: is it hiring, funded or expanding, rather than shrinking?",
     "ability_to_pay": "Ability to pay: does it have real customers and steady business?",
-    "openness_to_tech": "Openness to tech: does it use modern tools or talk about AI?",
+    "openness_to_tech": "Openness to tech: does it use modern tools or AI, even its own?",
     "needs_outside_help": "Need for outside help: does it lack a large AI or automation team?",
 }
 MIN_KNOWN_CHECKS = 3
 SOURCE_LIMITS = {0: 0, 1: 40, 2: 65}  # most confidence allowed by number of sources
 MANY_SOURCES_LIMIT = 90
 NOT_ENOUGH = "Not enough information"
+CALLS = ["Not a fit", "Maybe", "Good fit"]  # most cautious first
+DEAL_BREAKERS = {"ability_to_pay", "needs_outside_help"}  # a 0 here rules out "Good fit"
+DISAGREEMENT_PENALTY = 15
 AI_SECONDS = 60
 
 INSTRUCTIONS = f"""You judge whether a company is likely to buy AI automation services from an
@@ -42,8 +45,13 @@ Score each check 0 (evidence against), 1 (mixed) or 2 (strong evidence for):
 Rules:
 - Back every score with one or two short quotes copied exactly, word for word, from a signal's
   content. Give the signal's id. If nothing supports a score, return an empty evidence list.
+- Score 2 only if the quote states it directly. What a company sells to its customers doesn't show
+  how much manual work it does itself.
 - Missing information is not evidence. Never score 0 because something wasn't mentioned.
 - List signals about a different company with a similar name in unrelated_signals.
+- fit_call is your overall view: "Good fit", "Maybe" or "Not a fit". It must agree with your
+  reasoning. A company that can't pay, or that builds its own AI, is not a "Good fit" however well
+  it does on the other checks.
 - confidence is 0-100. Lower it when evidence is thin, old, indirect or contradictory.
 - reasoning: 2-4 sentences weighing the strongest points for and against. Don't describe what the
   company does; explain why the evidence points the way it does, and what is uncertain.
@@ -52,7 +60,8 @@ Rules:
 Answer with JSON only, in this shape:
 {{"checks": [{{"name": "growth", "score": 0, "explanation": "one sentence",
 "evidence": [{{"signal_id": "S1", "quote": "exact words"}}]}}],
-"unrelated_signals": ["S2"], "confidence": 0, "reasoning": "...", "follow_up_question": "..."}}
+"unrelated_signals": ["S2"], "fit_call": "Maybe", "confidence": 0,
+"reasoning": "...", "follow_up_question": "..."}}
 Include all five checks exactly once."""
 
 
@@ -71,6 +80,7 @@ class CheckAnswer(BaseModel):
 class Answer(BaseModel):
     checks: list[CheckAnswer]
     unrelated_signals: list[str] = []
+    fit_call: Literal[tuple(CALLS)]
     confidence: int = Field(ge=0, le=100)
     reasoning: str = Field(min_length=20)
     follow_up_question: str = Field(min_length=10)
@@ -142,7 +152,14 @@ def decide(answer: Answer, signals: list[SignalText], model: str) -> Decision:
         fit, confidence = NOT_ENOUGH, min(confidence, 30)
     else:
         total = sum(scores) / len(scores) * len(CHECKS)  # out of 10, ignoring unknown checks
-        fit = "Good fit" if total >= 7 else "Maybe" if total >= 4 else "Not a fit"
+        by_score = "Good fit" if total >= 7 else "Maybe" if total >= 4 else "Not a fit"
+        blocked = any(c["score"] == 0 for c in checks if c["name"] in DEAL_BREAKERS)
+        if by_score == "Good fit" and blocked:
+            by_score = "Maybe"
+        # If the scores and the AI's overall view differ, believe the more cautious one.
+        fit = min(by_score, answer.fit_call, key=CALLS.index)
+        if by_score != answer.fit_call:
+            confidence = max(0, confidence - DISAGREEMENT_PENALTY)
     return Decision(
         fit, confidence, checks, answer.reasoning, answer.follow_up_question, model
     )  # fmt: skip
