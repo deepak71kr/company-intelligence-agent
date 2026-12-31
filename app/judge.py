@@ -31,6 +31,7 @@ NOT_ENOUGH = "Not enough information"
 CALLS = ["Not a fit", "Maybe", "Good fit"]  # most cautious first
 DEAL_BREAKERS = {"ability_to_pay", "needs_outside_help"}  # a 0 here rules out "Good fit"
 DISAGREEMENT_PENALTY = 15
+MIN_CONFIDENCE = 20  # below this, making any call would be misleading
 AI_SECONDS = 60
 
 INSTRUCTIONS = f"""You judge whether a company is likely to buy AI automation services from an
@@ -160,6 +161,8 @@ def decide(answer: Answer, signals: list[SignalText], model: str) -> Decision:
         fit = min(by_score, answer.fit_call, key=CALLS.index)
         if by_score != answer.fit_call:
             confidence = max(0, confidence - DISAGREEMENT_PENALTY)
+        if confidence < MIN_CONFIDENCE:
+            fit = NOT_ENOUGH
     return Decision(
         fit, confidence, checks, answer.reasoning, answer.follow_up_question, model
     )  # fmt: skip

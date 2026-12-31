@@ -69,6 +69,11 @@ def test_disagreement_takes_the_cautious_call_and_lowers_confidence():
     assert (decision.fit, decision.confidence) == ("Not a fit", 75)
 
 
+def test_very_low_confidence_makes_no_call():
+    decision = judged(count=1, scores=(2, 2, 2, None, None), fit_call="Not a fit")
+    assert (decision.fit, decision.confidence) == (NOT_ENOUGH, 5)
+
+
 def test_unknown_checks_lower_confidence():
     decision = judged(scores=(2, 2, 2, 2, None))
     assert (decision.fit, decision.confidence) == ("Good fit", 80)

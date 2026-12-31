@@ -39,17 +39,24 @@ async def _safely(source: str, seconds: float, work: Awaitable[list[Finding]]) -
     return [Finding(source, False, error=reason)]
 
 
-async def research(name: str, given_website: str | None, browser_seconds: float) -> Research:
-    given = given_website if domain_of(given_website or "") else None
-    async with new_http_client() as client:
+async def research(
+    name: str,
+    given_website: str | None,
+    browser_seconds: float,
+    github_token: str | None = None,
+    contact_url: str | None = None,
+) -> Research:
+    site = given_website if domain_of(given_website or "") else None
+    async with new_http_client(contact_url) as client:
         entity, lookup_error = None, None
         try:
             async with asyncio.timeout(HTTP_SOURCE_SECONDS):
-                entity = await wikipedia.find_entity(client, name, given)
+                entity = await wikipedia.find_entity(client, name, site)
         except Exception as error:  # the lookup is a bonus; continue without it
-            logger.warning("Wikidata lookup failed: %s", type(error).__name__)
-            lookup_error = "Wikidata could not be reached"
-        site = given or (entity.website if entity else None)
+            reason = str(error) if isinstance(error, SourceError) else type(error).__name__
+            logger.warning("Wikidata lookup failed: %s", reason)
+            lookup_error = f"Wikidata lookup failed ({reason})"
+        site = site or (entity.website if entity else None)
 
         async def from_wikipedia() -> list[Finding]:
             if lookup_error:
@@ -58,27 +65,26 @@ async def research(name: str, given_website: str | None, browser_seconds: float)
 
         async def from_website(context: BrowserContext) -> list[Finding]:
             nonlocal site
-            site = site or await website.guess_website(context, name)
-            if site is None:
-                raise SourceError("No website could be found for this company")
-            return await website.collect(context, site)
+            site, findings = await website.collect(context, name, site, browser_seconds * 0.75)
+            return findings
 
         async def from_browser() -> list[Finding]:
             async with open_browser(browser_seconds) as context:
-                await context.route("**/*", website.block_private_addresses)
-                findings = await _safely("website", browser_seconds, from_website(context))
-                if entity and entity.article:
+                await context.route("**/*", website.private_address_guard())
+                findings = []
+                if entity and entity.article:  # quick, so do it before slower company sites
                     facts = wikipedia.collect_fact_box(context, entity)
                     findings += await _safely("wikipedia", browser_seconds, facts)
-                return findings
+                return findings + await _safely(
+                    "website", browser_seconds * 2, from_website(context)
+                )
 
         results = await asyncio.gather(
             _safely("news", HTTP_SOURCE_SECONDS, news.collect(client, name)),
             _safely("wikipedia", HTTP_SOURCE_SECONDS, from_wikipedia()),
-            _safely("website", browser_seconds * 3, from_browser()),
+            _safely("website", browser_seconds * 3.5, from_browser()),
         )
         # GitHub runs last because it uses the website to confirm the match.
-        results.append(
-            await _safely("github", HTTP_SOURCE_SECONDS, github.collect(client, name, site))
-        )
+        organisation = github.collect(client, name, site, github_token)
+        results.append(await _safely("github", HTTP_SOURCE_SECONDS, organisation))
     return Research(website=site, findings=[f for group in results for f in group])

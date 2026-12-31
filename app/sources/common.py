@@ -24,8 +24,9 @@ class Finding:
     error: str | None = None
 
 
-def new_http_client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(headers={"User-Agent": USER_AGENT}, timeout=10, follow_redirects=True)
+def new_http_client(contact_url: str | None = None) -> httpx.AsyncClient:
+    agent = f"{USER_AGENT} (+{contact_url})" if contact_url else USER_AGENT
+    return httpx.AsyncClient(headers={"User-Agent": agent}, timeout=10, follow_redirects=True)
 
 
 class RateLimited(SourceError):
@@ -51,8 +52,10 @@ def _wait(state: RetryCallState) -> float:
 @retry(
     retry=retry_if_exception(_is_temporary), stop=stop_after_attempt(3), wait=_wait, reraise=True
 )
-async def get(client: httpx.AsyncClient, url: str, **params) -> httpx.Response:
-    response = await client.get(url, params=params)
+async def get(
+    client: httpx.AsyncClient, url: str, headers: dict | None = None, **params
+) -> httpx.Response:
+    response = await client.get(url, params=params, headers=headers)
     out_of_quota = response.headers.get("x-ratelimit-remaining") == "0"
     if response.status_code == 429 or (response.status_code == 403 and out_of_quota):
         wait = response.headers.get("retry-after", "")

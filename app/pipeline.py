@@ -19,7 +19,7 @@ from app.sheet import CompanySheet, SheetRow
 
 logger = logging.getLogger(__name__)
 
-LOCK_SECONDS = 5 * 60  # longer than one company can take
+LOCK_SECONDS = 8 * 60  # longer than one company can take
 RUN_SECONDS = 8 * 60  # stay well inside the host's 15 idle minutes
 MAX_ATTEMPTS = 3
 SIGNALS_STAY_FRESH = timedelta(hours=24)
@@ -82,6 +82,9 @@ class Pipeline:
         while True:
             # Read again before each company, so rows added during a run are included.
             rows = await asyncio.to_thread(self._sheet.read)
+            for key in await asyncio.to_thread(self._reset_requested, rows):
+                tried.discard(key)
+                notes[key] = message("Queued")
             finished, due = await asyncio.to_thread(self._sort, rows)
             row = next((r for r in due if (r.company, r.website) not in tried), None)
             stop = row is None or time.monotonic() > deadline
@@ -108,6 +111,20 @@ class Pipeline:
                 counts["failed"] += 1
                 await asyncio.to_thread(self._record_failure, row, type(problem).__name__)
                 notes[key] = message("Problem; will retry")
+
+    def _reset_requested(self, rows: list[SheetRow]) -> list[Key]:
+        """Typing "refresh" in a Status cell asks for that company to be researched again."""
+        keys = []
+        with Session(self._engine) as session:
+            for row in rows:
+                if row.outputs["Status"].casefold() != "refresh":
+                    continue
+                keys.append((row.company, row.website))
+                if company := find_company(session, row.company, row.website):
+                    session.execute(delete(Signal).where(Signal.company_id == company.id))
+                    company.status, company.attempts = "pending", 0
+            session.commit()
+        return keys
 
     def _sort(self, rows: list[SheetRow]) -> tuple[dict[Key, dict[str, str]], list[SheetRow]]:
         """Split rows into those with a final answer and those still needing work."""

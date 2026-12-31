@@ -83,7 +83,7 @@ separate even if the names match.
 - **Deal-breakers:** a 0 for ability to pay or need for outside help rules out a Good fit.
 - **Disagreement:** if the AI's overall call differs from the scores, the more cautious one wins and
   confidence drops by 15 points.
-- **Not enough information:** fewer than three checks have evidence.
+- **Not enough information:** fewer than three checks have evidence, or confidence is below 20%.
 - **Confidence limit by sources:** one = 40%, two = 65%, three or more = 90%, minus 10 points for each
   unknown check.
 

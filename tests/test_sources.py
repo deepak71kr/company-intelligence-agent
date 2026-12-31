@@ -116,3 +116,15 @@ async def test_one_broken_source_does_not_stop_another():
     (success,) = await research_module._safely("news", 1, working())
     assert (failure.ok, success.ok) == (False, True)
     assert "secret detail" not in failure.error
+
+
+@respx.mock
+async def test_optional_token_and_contact_are_sent_only_when_set():
+    route = respx.get("https://api.github.com/x").respond(json={})
+    async with new_http_client("https://example.com/repo") as client:
+        await common.get(client, "https://api.github.com/x", {"Authorization": "Bearer t"})
+    async with new_http_client() as client:
+        await common.get(client, "https://api.github.com/x")
+    first, second = (call.request.headers for call in route.calls)
+    assert (first["authorization"], "example.com/repo" in first["user-agent"]) == ("Bearer t", True)
+    assert "authorization" not in second and "http" not in second["user-agent"]

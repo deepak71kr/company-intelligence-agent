@@ -62,11 +62,21 @@ async def is_public(url: str) -> bool:
     return bool(addresses) and all(map(is_public_address, addresses))
 
 
-async def block_private_addresses(route) -> None:
-    if await is_public(route.request.url):
-        await route.fallback()  # continue to the rule that skips images and video
-    else:
-        await route.abort()
+def private_address_guard():
+    """A rule for the browser. Each host is looked up once, since pages make many requests."""
+    known: dict[str, bool] = {}
+
+    async def guard(route) -> None:
+        parts = urlsplit(route.request.url)
+        site = f"{parts.scheme}://{parts.netloc}"
+        if site not in known:
+            known[site] = await is_public(route.request.url)
+        if known[site]:
+            await route.fallback()  # continue to the rule that skips images and trackers
+        else:
+            await route.abort()
+
+    return guard
 
 
 async def _open(page: Page, url: str) -> str:
@@ -81,7 +91,10 @@ async def _open(page: Page, url: str) -> str:
             raise SourceError("The website redirected to a private address")
         try:  # give script-built pages a moment to fill in
             await page.wait_for_function(
-                "n => document.body && document.body.innerText.length > n", arg=600, timeout=5000
+                "n => document.body && document.body.innerText.length > n",
+                arg=600,
+                timeout=8000,
+                polling=500,
             )
         except PlaywrightError:
             pass
@@ -113,33 +126,40 @@ async def _find_links(page: Page, home: str) -> dict[str, str]:
     return chosen
 
 
-async def guess_website(context: BrowserContext, name: str) -> str | None:
-    """Try obvious addresses, and accept one only if the page itself uses the name."""
+async def _guess(page: Page, name: str) -> str | None:
+    """Try obvious addresses, and accept one only if the page itself uses the name.
+
+    Returns the page's text and leaves it open, so it isn't loaded a second time.
+    """
     slug = re.sub(r"[^a-z0-9]", "", clean_name(name))
     if len(slug) < 3:
         return None
     candidates = [f"https://{slug}.{ending}/" for ending in ("com", "in", "ai", "io", "co")]
     public = await asyncio.gather(*map(is_public, candidates))
-    page = await context.new_page()
-    try:
-        for url in [c for c, ok in zip(candidates, public, strict=True) if ok][:3]:
-            try:
-                text = await _open(page, url)
-            except SourceError:
-                continue
-            title = await page.title()
-            if mentions(name, title) and not PARKED.search(f"{title}\n{text}"):
-                return f"https://{domain_of(page.url)}/"
-    finally:
-        await page.close()
+    for url in [c for c, ok in zip(candidates, public, strict=True) if ok][:3]:
+        try:
+            text = await _open(page, url)
+        except SourceError:
+            continue
+        title = await page.title()
+        if mentions(name, title) and not PARKED.search(f"{title}\n{text}"):
+            return text
     return None
 
 
-async def collect(context: BrowserContext, website: str) -> list[Finding]:
-    url = website if "://" in website else f"https://{website}"
+async def collect(
+    context: BrowserContext, name: str, website: str | None, extra_seconds: float
+) -> tuple[str | None, list[Finding]]:
+    """Read the home page, then careers and about if time allows. Returns the site used too."""
     page = await context.new_page()
     try:
-        text = await _open(page, url)
+        if website:
+            text = await _open(page, website if "://" in website else f"https://{website}")
+        else:
+            text = await _guess(page, name)
+            if text is None:
+                raise SourceError("No website could be found for this company")
+            website = f"https://{domain_of(page.url)}/"
         if PARKED.search(text):
             raise SourceError("The domain is parked, not a company site")
         home = page.url
@@ -149,12 +169,16 @@ async def collect(context: BrowserContext, website: str) -> list[Finding]:
             heading.append(await description.get_attribute("content") or "")
         summary = "\n".join(filter(None, heading))[:500]
         findings = [Finding("website", True, home, f"{summary}\n{text[:HOME_CHARACTERS]}")]
-        for kind, link in (await _find_links(page, home)).items():
-            try:
-                text = await _open(page, link)
-                findings.append(Finding("website", True, page.url, text[:OTHER_CHARACTERS]))
-            except SourceError as error:
-                findings.append(Finding("website", False, link, error=f"{kind}: {error}"))
-        return findings
+        try:
+            async with asyncio.timeout(extra_seconds):
+                for kind, link in (await _find_links(page, home)).items():
+                    try:
+                        text = await _open(page, link)
+                        findings.append(Finding("website", True, page.url, text[:OTHER_CHARACTERS]))
+                    except SourceError as error:
+                        findings.append(Finding("website", False, link, error=f"{kind}: {error}"))
+        except TimeoutError:  # keep the home page we already have
+            findings.append(Finding("website", False, home, error="No time left for more pages"))
+        return website, findings
     finally:
         await page.close()

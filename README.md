@@ -21,7 +21,8 @@ The total, out of 10, gives the call: **Good fit** (7+), **Maybe** (4+) or **Not
 
 - **Deal-breakers:** a 0 for ability to pay or need for outside help rules out a Good fit, however
   strong the rest is. A rich, growing company that builds its own AI still won't buy.
-- If fewer than three checks have evidence, the answer is **Not enough information**.
+- If fewer than three checks have evidence, or confidence ends up below 20%, the answer is
+  **Not enough information**.
 
 ## How judgment stays grounded
 
@@ -78,7 +79,7 @@ on. It never tries to get past one.
 | A site is broken, slow or blocks robots | The failure is saved; other sources continue |
 | Both AI services are at their limit | Signals are kept; the next run judges without researching again |
 | A company fails unexpectedly | Others continue; it is retried, up to 3 times |
-| The app restarts mid-run | The lock expires after 5 minutes and unfinished rows are picked up |
+| The app restarts mid-run | The lock expires after 8 minutes and unfinished rows are picked up |
 | The same company is added twice | One database record; both rows show the verdict |
 | Rows are moved during a run | The Sheet is re-read before writing, so results follow the row |
 

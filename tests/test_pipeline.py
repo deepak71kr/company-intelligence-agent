@@ -123,3 +123,13 @@ async def test_sheet_outage_fails_the_run_but_frees_the_lock(world):
     assert (await w.run()).status == "failed"
     w.worksheet.get_all_values = working
     assert (await w.run()).status == "finished"
+
+
+async def test_typing_refresh_researches_again(world):
+    w = world(["Zomato"], ["Acme"])
+    await w.run()
+    w.worksheet.values[1][STATUS] = "Refresh"
+    await w.run()
+    assert w.researched == ["Zomato", "Acme", "Zomato"]
+    assert w.column(STATUS) == ["Done", "Done"]
+    assert (w.count(Company), w.count(Verdict), w.count(Signal)) == (2, 2, 2)

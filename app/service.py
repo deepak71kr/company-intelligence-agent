@@ -62,7 +62,10 @@ def build_service(settings: Settings) -> "Service":
     sheet = CompanySheet(open_worksheet(account, link.group(1) if link else settings.sheet_id))
 
     async def look_up(name: str, website: str | None):
-        return await research(name, website, settings.browser_timeout_seconds)
+        token = settings.github_token and settings.github_token.get_secret_value()
+        return await research(
+            name, website, settings.browser_timeout_seconds, token, settings.contact_url
+        )
 
     return Service(engine, Pipeline(engine, sheet, build_judge(settings), look_up))
 
