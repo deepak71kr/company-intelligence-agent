@@ -4,21 +4,46 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Company Intelligence Agent</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div>
-      <h1>Company Intelligence Agent</h1>
-      <p>Is this company likely to buy AI automation services? Every claim links to its source.</p>
-    </div>
-    <button id="run" type="button">Run now</button>
+    <span>Company Intelligence Agent</span>
+    <nav>
+      <a id="docs" href="/docs">API</a>
+      <a href="https://github.com/deepak71kr/company-intelligence-agent">Code</a>
+    </nav>
   </header>
-  <p id="status" role="status" aria-live="polite">Loading…</p>
-  <main id="companies"></main>
-  <footer>
-    <a id="docs" href="/docs">API docs</a>
-  </footer>
+
+  <main>
+    <h1>Who would buy AI automation?</h1>
+    <p class="intro">Each company is scored on five checks, using only quotes found on public pages.
+      Add a name to the Google Sheet and it shows up here.</p>
+
+    <div class="toolbar">
+      <div id="filters" role="group" aria-label="Filter by verdict"></div>
+      <div class="actions">
+        <span id="status" role="status">Loading</span>
+        <button id="run" type="button">Check sheet now</button>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr id="columns"></tr>
+      </thead>
+      <tbody id="companies"></tbody>
+    </table>
+
+    <p class="legend">
+      <span><i class="ball" data-score="2"></i> Strong evidence for</span>
+      <span><i class="ball" data-score="1"></i> Mixed</span>
+      <span><i class="ball" data-score="0"></i> Evidence against</span>
+      <span><i class="ball" data-score="none"></i> Nothing found</span>
+    </p>
+  </main>
+
   <script src="config.js"></script>
   <script src="app.js"></script>
 </body>

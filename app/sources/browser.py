@@ -43,7 +43,8 @@ async def open_browser(timeout_seconds: float) -> AsyncIterator[BrowserContext]:
     async with _one_browser_at_a_time, async_playwright() as playwright:
         browser = await playwright.chromium.launch(args=LOW_MEMORY_ARGS)
         try:
-            context = await browser.new_context(service_workers="block")
+            # Reduced motion stops counters that animate up from 0 being read halfway
+            context = await browser.new_context(service_workers="block", reduced_motion="reduce")
             context.set_default_timeout(timeout_seconds * 1000)
             await context.route("**/*", _skip_heavy_files)
             yield context
