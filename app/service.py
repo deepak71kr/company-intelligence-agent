@@ -36,16 +36,29 @@ def missing_settings(settings: Settings) -> list[str]:
     return missing
 
 
+def read_service_account(value: str) -> str:
+    """Accept the key file's content, or its path when running locally."""
+    value = value.strip().strip("'\"").strip()
+    try:
+        text = value if value.startswith("{") else Path(value).read_text(encoding="utf-8")
+        if json.loads(text)["type"] == "service_account":
+            return text
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    raise NotConfigured(
+        "GOOGLE_SERVICE_ACCOUNT_JSON must be the whole content of the key file, from { to }. "
+        "On a server, a path on your own computer doesn't work."
+    )
+
+
 def build_service(settings: Settings) -> "Service":
     if missing := missing_settings(settings):
         raise NotConfigured(f"Missing settings: {', '.join(missing)}")
+    # Checked first, because it's the easiest one to get wrong
+    account = read_service_account(settings.google_service_account_json.get_secret_value())
     engine = make_engine(settings.database_url.get_secret_value())
     create_tables(engine)
-    account = settings.google_service_account_json.get_secret_value()
-    if not account.lstrip().startswith("{"):  # locally it can be the path of the key file
-        account = Path(account).read_text(encoding="utf-8")
     link = re.search(r"/d/([\w-]+)", settings.sheet_id)  # accept the whole Sheet link too
-    json.loads(account)
     sheet = CompanySheet(open_worksheet(account, link.group(1) if link else settings.sheet_id))
 
     async def look_up(name: str, website: str | None):

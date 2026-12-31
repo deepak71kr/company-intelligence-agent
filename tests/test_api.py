@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app import main
 from app.config import Settings, get_settings
-from app.service import Service
+from app.service import NotConfigured, Service, read_service_account
 from tests.test_pipeline import World
 
 TOKEN = {"Authorization": "Bearer right"}
@@ -78,3 +78,18 @@ def test_missing_settings_are_named(monkeypatch):
 
 def test_dashboard_is_served(api):
     assert "Company Intelligence Agent" in api.get("/").text
+
+
+def test_service_account_can_be_content_quoted_content_or_a_file(tmp_path):
+    content = '{"type": "service_account"}'
+    file = tmp_path / "key.json"
+    file.write_text(content)
+    for value in (content, f"'{content}'", str(file)):
+        assert read_service_account(value) == content
+
+
+@pytest.mark.parametrize("value", ["C:\\Users\\me\\key.json", "{broken", '{"type": "other"}'])
+def test_bad_service_account_is_explained_without_showing_it(value):
+    with pytest.raises(NotConfigured, match="whole content") as error:
+        read_service_account(value)
+    assert value not in str(error.value)
