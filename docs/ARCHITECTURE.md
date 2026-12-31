@@ -44,7 +44,6 @@ app/          main.py (API), service.py (starts runs), pipeline.py (one run), re
               judge.py, sheet.py, db.py, models.py, identity.py, config.py, diagnostics.py
 app/sources/  browser.py, website.py, wikipedia.py, news.py, github.py, common.py
 dashboard/    index.html, style.css, app.js, config.js
-scripts/      sheet_trigger.gs
 tests/
 docs/         ARCHITECTURE.md, SETUP.md, DEMO_SCRIPT.md
 .github/workflows/  ci.yml, pipeline.yml
