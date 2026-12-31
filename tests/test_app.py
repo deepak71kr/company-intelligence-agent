@@ -38,7 +38,7 @@ def fake_browser(opened: list, error: Exception | None = None):
 def test_health():
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json()["status"] == "ok"
 
 
 def test_browser_check_reuses_recent_result(monkeypatch):

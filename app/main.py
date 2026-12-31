@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 import secrets
 from pathlib import Path
 from typing import Annotated, Literal
@@ -50,7 +51,8 @@ ServiceDep = Annotated[Service, Depends(get_service)]
 
 @app.get("/health")
 async def health() -> dict:
-    return {"status": "ok"}
+    # Render sets this, which shows which commit is live
+    return {"status": "ok", "version": os.getenv("RENDER_GIT_COMMIT", "local")[:7]}
 
 
 @app.post("/api/run", status_code=status.HTTP_202_ACCEPTED)

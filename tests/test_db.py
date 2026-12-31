@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.db import create_tables, extend_lock, finish_run, get_or_create_company, start_run
 from app.identity import clean_name, domain_of
-from app.models import Company, Run
+from app.models import Company, Run, Signal
 
 
 def count(session, model):
@@ -46,6 +46,25 @@ def test_found_website_links_name_and_domain(session):
     assert get_or_create_company(session, "zomato", None).id == by_name.id
     assert get_or_create_company(session, "Zomato", "https://zomato.com").id == by_name.id
     assert count(session, Company) == 1
+
+
+def test_website_found_on_a_later_try_updates_the_same_record(session):
+    first = get_or_create_company(session, "Zomato", None)
+    later = get_or_create_company(session, "Zomato", None, found_website="https://zomato.com/")
+    assert (later.id, later.website) == (first.id, "https://zomato.com/")
+    assert get_or_create_company(session, "Zomato", "zomato.com").id == first.id
+    assert count(session, Company) == 1
+
+
+def test_records_that_turn_out_to_be_one_company_are_merged(session):
+    by_name = get_or_create_company(session, "Zomato", None)
+    session.add(Signal(company_id=by_name.id, source="news", ok=True))
+    session.commit()
+    by_site = get_or_create_company(session, "Zomato India", "zomato.com")
+    merged = get_or_create_company(session, "Zomato", None, found_website="https://zomato.com/")
+    assert merged.id == by_site.id
+    assert get_or_create_company(session, "Zomato", None).id == by_site.id
+    assert (count(session, Company), count(session, Signal)) == (1, 0)
 
 
 def test_same_name_with_different_websites_stays_separate(session):

@@ -2,12 +2,12 @@
 
 import time
 
-from sqlalchemy import Engine, create_engine, select, update
+from sqlalchemy import Engine, create_engine, delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.identity import aliases_for, clean_name
-from app.models import Alias, Base, Company, Run, RunLock, now
+from app.models import Alias, Base, Company, Run, RunLock, Signal, Verdict, now
 
 LOCK_ID = 1
 
@@ -36,31 +36,53 @@ def find_company(session: Session, name: str, website: str | None) -> Company | 
     return session.scalar(select(Company).join(Alias).where(Alias.key.in_(keys)))
 
 
+def _merge(session: Session, old: Company, kept: Company) -> None:
+    """Two records turned out to be one company: point every name at the one we keep."""
+    session.execute(update(Alias).where(Alias.company_id == old.id).values(company_id=kept.id))
+    for table in (Signal, Verdict):
+        session.execute(delete(table).where(table.company_id == old.id))
+    session.execute(delete(Company).where(Company.id == old.id))
+    session.expire_all()
+
+
+def _get_or_create(
+    session: Session, name: str, website: str | None, found_website: str | None
+) -> Company:
+    company = find_company(session, name, website)
+    if found_website and not website:
+        same_site = find_company(session, name, found_website)
+        if company and same_site and company.id != same_site.id:
+            _merge(session, old=company, kept=same_site)
+        company = same_site or company
+    if company is None:
+        company = Company(name=name)
+        session.add(company)
+        session.flush()
+    company.website = company.website or website or found_website
+
+    keys = aliases_for(name, website or found_website)
+    if not website:  # the Sheet row has only a name, so the name must lead here next time
+        keys.append(f"name:{clean_name(name)}")
+    for key in dict.fromkeys(keys):
+        if session.get(Alias, key) is None:
+            session.add(Alias(key=key, company_id=company.id))
+    session.commit()
+    return company
+
+
 def get_or_create_company(
     session: Session, name: str, website: str | None, found_website: str | None = None
 ) -> Company:
     """Return the one record for this company, creating it if needed.
 
-    `website` comes from the Sheet. `found_website` is one we looked up ourselves,
-    so the row's name must also lead back to the same record next time.
+    `website` comes from the Sheet. `found_website` is one we looked up ourselves, perhaps
+    only on a later try, so an existing record may need to learn it.
     """
-    company = find_company(session, name, website or found_website)
     try:
-        if company is None:
-            company = Company(name=name, website=website or found_website)
-            company.aliases = [Alias(key=key) for key in aliases_for(name, company.website)]
-            session.add(company)
-            session.flush()
-        name_key = f"name:{clean_name(name)}"
-        if not website and session.get(Alias, name_key) is None:
-            session.add(Alias(key=name_key, company_id=company.id))
-        session.commit()
+        return _get_or_create(session, name, website, found_website)
     except IntegrityError:  # someone else saved the same company at the same moment
         session.rollback()
-        company = find_company(session, name, website or found_website)
-        if company is None:
-            raise
-    return company
+        return _get_or_create(session, name, website, found_website)
 
 
 def start_run(session: Session, trigger: str, lock_seconds: float) -> Run | None:

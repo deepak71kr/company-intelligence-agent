@@ -133,3 +133,19 @@ async def test_typing_refresh_researches_again(world):
     assert w.researched == ["Zomato", "Acme", "Zomato"]
     assert w.column(STATUS) == ["Done", "Done"]
     assert (w.count(Company), w.count(Verdict), w.count(Signal)) == (2, 2, 2)
+
+
+async def test_website_found_only_on_refresh_does_not_duplicate(world):
+    w = world(["Acme"])
+    await w.run()
+    original = w.research
+
+    async def finds_website(name, website):
+        return Research("https://acme.com", (await original(name, website)).findings)
+
+    w.pipeline._research = finds_website
+    w.worksheet.values[1][STATUS] = "refresh"
+    await w.run()
+    await w.run()
+    assert (w.count(Company), w.count(Verdict), len(w.researched)) == (1, 1, 2)
+    assert w.column(STATUS) == ["Done"]
