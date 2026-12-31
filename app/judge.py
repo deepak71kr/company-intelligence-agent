@@ -22,7 +22,8 @@ CHECKS = {
     "growth": "Growth: is it hiring, funded or expanding, rather than shrinking?",
     "ability_to_pay": "Ability to pay: does it have real customers and steady business?",
     "openness_to_tech": "Openness to tech: does it use modern tools or AI, even its own?",
-    "needs_outside_help": "Need for outside help: does it lack a large AI or automation team?",
+    "needs_outside_help": "Need for outside help: does it buy technology from partners or vendors, "
+    "rather than building its own?",
 }
 MIN_KNOWN_CHECKS = 3
 SOURCE_LIMITS = {0: 0, 1: 40, 2: 65}  # most confidence allowed by number of sources
@@ -32,7 +33,8 @@ CALLS = ["Not a fit", "Maybe", "Good fit"]  # most cautious first
 DEAL_BREAKERS = {"ability_to_pay", "needs_outside_help"}  # a 0 here rules out "Good fit"
 DISAGREEMENT_PENALTY = 15
 MIN_CONFIDENCE = 20  # below this, making any call would be misleading
-AI_SECONDS = 60
+AI_SECONDS = 40
+ROUNDS, PAUSE_SECONDS = 2, 15
 
 INSTRUCTIONS = f"""You judge whether a company is likely to buy AI automation services from an
 outside agency. Use only the signals provided. Don't use anything you remember about the company.
@@ -53,6 +55,7 @@ Rules:
 - fit_call is your overall view: "Good fit", "Maybe" or "Not a fit". It must agree with your
   reasoning. A company that can't pay, or that builds its own AI, is not a "Good fit" however well
   it does on the other checks.
+- Missing information lowers confidence, not fit_call. Base fit_call on the evidence you do have.
 - confidence is 0-100. Lower it when evidence is thin, old, indirect or contradictory.
 - reasoning: 2-4 sentences weighing the strongest points for and against. Don't describe what the
   company does; explain why the evidence points the way it does, and what is uncertain.
@@ -75,12 +78,12 @@ class CheckAnswer(BaseModel):
     name: Literal[tuple(CHECKS)]
     score: int = Field(ge=0, le=2)
     explanation: str
-    evidence: list[Evidence] = []
+    evidence: list[Evidence]
 
 
 class Answer(BaseModel):
     checks: list[CheckAnswer]
-    unrelated_signals: list[str] = []
+    unrelated_signals: list[str]
     fit_call: Literal[tuple(CALLS)]
     confidence: int = Field(ge=0, le=100)
     reasoning: str = Field(min_length=20)
@@ -190,18 +193,27 @@ class Judge:
         if not signals:
             return no_evidence_decision()
         question = json.dumps(
-            {"company": company, "signals": [vars(signal) for signal in signals]},
+            {
+                "company": company,
+                # Links are left out: they are long, and the code adds them back to the evidence
+                "signals": [
+                    {"id": s.id, "source": s.source, "content": s.content} for s in signals
+                ],
+            },
             ensure_ascii=False,
         )
-        for model, ask in self._services:
-            try:
-                async with asyncio.timeout(AI_SECONDS):
-                    text = await ask(INSTRUCTIONS, question)
-                return decide(Answer.model_validate_json(text), signals, model)
-            except ValidationError:
-                logger.warning("%s gave an answer in the wrong shape", model)
-            except Exception as error:  # limits, outages, timeouts: try the next service
-                logger.warning("%s is unavailable: %s", model, type(error).__name__)
+        for attempt in range(ROUNDS):
+            if attempt:  # most limits are per minute, so a short pause often helps
+                await asyncio.sleep(PAUSE_SECONDS)
+            for model, ask in self._services:
+                try:
+                    async with asyncio.timeout(AI_SECONDS):
+                        text = await ask(INSTRUCTIONS, question)
+                    return decide(Answer.model_validate_json(text), signals, model)
+                except ValidationError:
+                    logger.warning("%s gave an answer in the wrong shape", model)
+                except Exception as error:  # limits, outages, timeouts: try the next service
+                    logger.warning("%s is unavailable: %s", model, type(error).__name__)
         raise JudgeUnavailable("No AI service is available right now")
 
 
@@ -212,7 +224,8 @@ def _gemini(api_key: str, model: str) -> Ask:
         config = types.GenerateContentConfig(
             system_instruction=instructions,
             response_mime_type="application/json",
-            temperature=0.1,
+            response_json_schema=Answer.model_json_schema(),
+            temperature=0,
         )
         response = await client.aio.models.generate_content(
             model=model, contents=question, config=config
@@ -233,7 +246,7 @@ def _groq(api_key: str, model: str) -> Ask:
                 {"role": "user", "content": question},
             ],
             response_format={"type": "json_object"},
-            temperature=0.1,
+            temperature=0,
         )
         return response.choices[0].message.content or ""
 

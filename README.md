@@ -3,6 +3,18 @@
 Add a company to a Google Sheet. The agent researches it on the public web, saves what it finds,
 asks an AI for a judgment, and writes a reasoned verdict back into the same row.
 
+**Try it:** [dashboard](https://deepak71kr.github.io/company-intelligence-agent/) ·
+[live app](https://company-intelligence-agent-i08p.onrender.com) ·
+[API docs](https://company-intelligence-agent-i08p.onrender.com/docs)
+
+The live app sleeps when idle and can take a minute to wake. The dashboard always opens.
+
+## Using the Sheet
+
+- Type a name under **Company**. **Website** is optional, but helps when names are ambiguous.
+- The row fills itself in, usually within a few minutes.
+- Type `refresh` under **Status** to research a company again. It is picked up by the next run.
+
 ## What "fit" means
 
 **A good fit is a company likely to buy AI automation services from an outside agency.**
@@ -15,7 +27,7 @@ Five checks are scored 0 (evidence against), 1 (mixed) or 2 (strong evidence for
 | Growth | Hiring, funding, expansion | Layoffs, closures |
 | Ability to pay | Real customers, steady business | No sign of revenue |
 | Openness to tech | Modern tools, talks about AI | No digital presence |
-| Need for outside help | No large AI team of its own | Builds all its own AI |
+| Need for outside help | Buys technology from partners or vendors | Builds its own AI |
 
 The total, out of 10, gives the call: **Good fit** (7+), **Maybe** (4+) or **Not a fit**.
 
@@ -41,7 +53,7 @@ The AI proposes; code decides ([`app/judge.py`](app/judge.py)).
 
 ```
 Sheet edit ───┐
-GitHub timer ─┼─► FastAPI ─► new rows ─► four sources ─► Postgres ─► AI judge ─► Postgres ─► Sheet
+Timers ───────┼─► FastAPI ─► new rows ─► four sources ─► Postgres ─► AI judge ─► Postgres ─► Sheet
 Run button ───┘                          (Playwright)               + code checks          + dashboard
 ```
 
@@ -53,7 +65,7 @@ More detail is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 |---|---|---|
 | Company website: home, careers, about | Real Chromium browser | Services, hiring, customers |
 | Wikipedia article and fact box | API and real browser | Size, revenue, ownership |
-| Google News headlines, last 12 months | RSS | Growth, layoffs, funding |
+| Google News headlines | RSS | Growth, layoffs, funding, technology partners |
 | GitHub organisation | API | In-house engineering |
 
 Only public pages are read. If a site shows a CAPTCHA or bot check, the agent records that and moves
@@ -70,14 +82,15 @@ on. It never tries to get past one.
 | Service account | The app can open only the Sheet shared with it, with no personal login |
 | Render | Runs the Docker image for free |
 | GitHub Pages | The free host sleeps when idle; this copy of the dashboard doesn't |
-| GitHub Actions | Tests every push; separately starts the pipeline every 15 minutes |
+| GitHub Actions | Tests every push; a separate workflow starts the pipeline on a schedule |
+| Google Apps Script | Starts a run the moment a row is added, and every 15 minutes, because GitHub's timer often runs late |
 
 ## When things go wrong
 
 | Problem | What happens |
 |---|---|
 | A site is broken, slow or blocks robots | The failure is saved; other sources continue |
-| Both AI services are at their limit | Signals are kept; the next run judges without researching again |
+| Both AI services are at their limit | One retry after a pause, then signals are kept; the next run judges without researching again |
 | A company fails unexpectedly | Others continue; it is retried, up to 3 times |
 | The app restarts mid-run | The lock expires after 8 minutes and unfinished rows are picked up |
 | The same company is added twice | One database record; both rows show the verdict |

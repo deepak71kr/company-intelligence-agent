@@ -86,7 +86,9 @@ async def test_no_signals_means_no_ai_call():
     assert (await Judge([("ai", must_not_run)]).judge("Fake", [])).fit == NOT_ENOUGH
 
 
-async def test_backup_ai_is_used_after_a_limit_or_a_bad_answer():
+async def test_backup_ai_is_used_after_a_limit_or_a_bad_answer(monkeypatch):
+    monkeypatch.setattr("app.judge.PAUSE_SECONDS", 0)
+
     async def limited(*_):
         raise RuntimeError("429")
 
@@ -100,3 +102,18 @@ async def test_backup_ai_is_used_after_a_limit_or_a_bad_answer():
     assert (await Judge(services).judge("Zomato", signals())).model == "third"
     with pytest.raises(JudgeUnavailable):
         await Judge(services[:2]).judge("Zomato", signals())
+
+
+async def test_a_short_limit_is_retried_after_a_pause(monkeypatch):
+    monkeypatch.setattr("app.judge.PAUSE_SECONDS", 0)
+    answers = iter([RuntimeError("429"), json.dumps(answer())])
+
+    async def limited_once(_instructions, question):
+        assert "https://" not in question  # links stay out of the prompt
+        result = next(answers)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    decision = await Judge([("ai", limited_once)]).judge("Zomato", signals())
+    assert decision.checks[0]["evidence"][0]["url"] == "https://0.example"
