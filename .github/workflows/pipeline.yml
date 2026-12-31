@@ -4,6 +4,9 @@ on:
   schedule:
     - cron: "7,22,37,52 * * * *" # every 15 minutes, avoiding GitHub's busy times
   workflow_dispatch:
+  push: # publish design changes straight away
+    branches: [main]
+    paths: ["dashboard/**", ".github/workflows/pipeline.yml"]
 
 permissions:
   contents: read
